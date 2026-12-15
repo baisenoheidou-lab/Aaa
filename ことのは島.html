@@ -1,0 +1,1266 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ことのは島</title>
+<meta name="claude:search" content="ことばで指示すると、Claudeが設計図を書いてトゥーン調の小さな島に家や木や風車を組み立てる3Dの箱庭。チャット欄に指示を書いて建つ様子を眺め、Claudeに送った内容と返ってきた設計図、トークン数と料金の目安も確かめられる。AIで建てる箱庭ゲーム、Claude APIの使い方を体験する試作。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#2b2340;--paper:#fffaf0;--acc:#ff6b57;--sea:#3aa6d8;--sun:#ffd34d;--soft:#f3ead6}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#bfe6ff;color:var(--ink);font:16px/1.5 "M PLUS Rounded 1c",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:var(--ink)}
+.btn{min-height:44px;padding:0 14px;border:2.5px solid var(--ink);border-radius:14px;background:var(--paper);box-shadow:0 3px 0 var(--ink);font-weight:800;cursor:pointer;white-space:nowrap}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 var(--ink)}
+:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#loading{position:fixed;inset:0;display:grid;place-items:center;font-weight:800;font-size:22px;background:#bfe6ff}
+#top{position:fixed;top:0;left:0;right:0;display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 10px) calc(env(safe-area-inset-right) + 10px) 0 calc(env(safe-area-inset-left) + 10px);pointer-events:none;z-index:2}
+#top>*{pointer-events:auto}
+.brand{background:var(--paper);border:2.5px solid var(--ink);border-radius:16px;box-shadow:0 3px 0 var(--ink);padding:6px 12px 7px;line-height:1.2}
+.brand b{display:block;font-size:22px;letter-spacing:.02em}
+#mode{display:block;font-size:13px}
+nav{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.brand{flex:none}.brand b{white-space:nowrap}#mode{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
+@media (max-width:480px){#top .btn{padding:0 9px;font-size:15px}.brand b{font-size:19px}nav{flex-wrap:nowrap;gap:5px}}
+</style>
+<canvas id="c"></canvas>
+<div id="loading">島を準備しています…</div>
+<header id="top">
+  <div class="brand"><b>ことのは島</b><span id="mode">接続を確認中…</span></div>
+  <nav><button class="btn" id="bUndo" type="button">戻す</button><button class="btn" id="bHow" type="button">仕組み</button><button class="btn" id="bTune" type="button">調整</button><button class="btn" id="bConn" type="button">接続</button></nav>
+</header>
+
+<style>
+#chat{position:fixed;left:0;right:0;bottom:0;z-index:2;display:flex;flex-direction:column;gap:8px;max-width:760px;margin:0 auto;padding:0 calc(env(safe-area-inset-right) + 10px) calc(env(safe-area-inset-bottom) + 10px) calc(env(safe-area-inset-left) + 10px);pointer-events:none}
+#chat>*{pointer-events:auto}
+#log{max-height:26vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px}
+.msg{max-width:88%;padding:7px 12px;border:2.5px solid var(--ink);border-radius:16px;background:var(--paper);box-shadow:0 2px 0 var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--acc);color:#fff}
+.msg.ai{align-self:flex-start}
+.msg.wait{opacity:.8;font-style:italic}
+.msg.note{align-self:center;max-width:96%;background:var(--soft);font-size:14px;border-width:2px;box-shadow:none}
+.meta{display:block;margin-top:4px;padding:0;border:0;background:none;font-size:13px;text-align:left;cursor:pointer;opacity:.8;text-decoration:underline dotted;text-underline-offset:3px}
+#chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 4px}
+.chip{flex:none;min-height:40px;padding:0 12px;border:2px solid var(--ink);border-radius:999px;background:var(--sun);box-shadow:0 2px 0 var(--ink);font-weight:800;font-size:14px;cursor:pointer}
+#status{list-style:none;margin:0;padding:0;display:flex;gap:4px;font-size:13px;font-weight:800}
+#status li{flex:1;text-align:center;padding:4px 2px;border:2px solid var(--ink);border-radius:10px;background:var(--paper);opacity:.55}
+#status li.now{opacity:1;background:var(--sun)}
+#status li.done{opacity:1;background:#bfe8c8}
+#sel{display:flex;align-items:center;gap:6px;align-self:flex-start;padding:2px 4px 2px 12px;border:2px solid var(--ink);border-radius:999px;background:#ffe1dc;font-size:14px;font-weight:800}
+#sel button{min-height:36px;min-width:36px;border:0;background:none;font-weight:800;cursor:pointer}
+#f{display:flex;gap:8px;align-items:center;background:var(--paper);border:2.5px solid var(--ink);border-radius:18px;box-shadow:0 3px 0 var(--ink);padding:6px}
+#q{flex:1;min-height:44px;border:0;background:transparent;font-size:16px;padding:0 8px}
+#q:focus{outline:none}
+#send{background:var(--acc);color:#fff}
+</style>
+<section id="chat">
+  <div id="log" aria-live="polite"></div>
+  <ol id="status" hidden><li>① 指示を送る</li><li>② Claudeが考える</li><li>③ 設計図を受信<span id="stLines"></span></li><li>④ 組み立て</li></ol>
+  <div id="sel" hidden><span id="selText"></span><button id="selX" type="button" aria-label="選択をやめる">✕</button></div>
+  <div id="chips"></div>
+  <form id="f" autocomplete="off"><input id="q" enterkeyhint="send" placeholder="つくりたい物を書いてね" aria-label="指示"><button class="btn" id="send">送る</button></form>
+</section>
+
+<style>
+.panel{position:fixed;z-index:5;left:8px;right:8px;bottom:8px;max-height:80vh;overflow-y:auto;padding:16px 16px 20px;background:var(--paper);border:2.5px solid var(--ink);border-radius:20px;box-shadow:0 4px 0 var(--ink)}
+@media (min-width:760px){.panel{left:auto;right:12px;top:84px;bottom:12px;width:410px;max-height:none}}
+.panel h2{margin:0 0 6px;font-size:24px;line-height:1.1}
+.panel h3{margin:18px 0 6px;font-size:16px}
+.panel p{margin:6px 0}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}.ph h2{margin:0}
+.flow{list-style:none;margin:10px 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;font-size:13px;font-weight:800;text-align:center}
+.flow li{padding:8px 4px;border:2px solid var(--ink);border-radius:12px;background:#fff}
+.flow li.now{background:var(--sun)}.flow li.done{background:#bfe8c8}
+.flow small{display:block;font-weight:500}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:500;padding:5px 8px 5px 0;width:45%;vertical-align:top}
+td{font-weight:800;padding:5px 0}
+tr+tr{border-top:1.5px dashed #d8cdb4}
+pre{margin:6px 0 0;max-height:240px;overflow:auto;padding:10px;background:#2b2340;color:#f6f0ff;border-radius:12px;font:13px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.cp{min-height:36px;padding:0 10px;font-size:13px}
+.hrow{display:flex;justify-content:space-between;align-items:end;gap:8px}
+.row{display:block;margin:8px 0}
+.rl{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:10px;margin:8px 0;border:2px solid var(--ink);border-radius:14px;background:#fff}
+.opt input{width:22px;height:22px;margin-top:2px;accent-color:var(--acc)}
+.opt b{display:block}
+.opt small{display:block;font-size:13px}
+select,#key{width:100%;min-height:44px;font-size:16px;padding:0 10px;border:2px solid var(--ink);border-radius:12px;background:#fff}
+#keyForm{display:flex;gap:6px;margin-top:6px}
+.small{font-size:13px}
+ol.steps{padding-left:1.3em;margin:6px 0}
+.warn{padding:10px 12px;border-radius:12px;background:#ffe1dc;font-size:14px}
+</style>
+<aside class="panel" id="pHow" hidden>
+  <div class="ph"><h2>仕組み</h2><button class="btn close" type="button">閉じる</button></div>
+  <p>ゲームは指示と島の状態を文章にしてClaudeに送ります。Claudeは設計図を1行ずつ書いて返し、ゲームは届いた行から順に組み立てます。料金は送った量（入力）と書いた量（出力）で決まります。</p>
+  <ol class="flow" id="howFlow"><li>指示<small>文章にして送る</small></li><li>Claude<small>読んで考える</small></li><li>設計図<small>1行ずつ届く</small></li><li>組み立て<small>届いた順に</small></li></ol>
+  <p class="small">接続：<b id="howMode"></b></p>
+  <h3>最後の指示</h3>
+  <table><tbody id="howLast"></tbody></table>
+  <div class="hrow"><h3>送った内容</h3><button class="btn cp" id="cpSent" type="button">コピー</button></div>
+  <pre id="howSent"></pre>
+  <div class="hrow"><h3>返ってきた設計図</h3><button class="btn cp" id="cpRaw" type="button">コピー</button></div>
+  <pre id="howRaw"></pre>
+  <p class="small">価格は2026年12月時点、100万トークンあたり 入力／出力：Haiku 5.5 $0.10／$0.50、Sonnet 5.5 $2／$10、Opus 5.5 $4／$20。Claudeの利用枠で動かしたときは、文字数から計算したAPI換算の目安です。</p>
+</aside>
+<aside class="panel" id="pTune" hidden>
+  <div class="ph"><h2>調整</h2><button class="btn close" type="button">閉じる</button></div>
+  <p class="small">動きや見た目の数値です。触って好みの値を決めてください。この端末に保存されます。</p>
+  <div id="tuneRows"></div>
+  <p><button class="btn" id="tuneReset" type="button">初期値に戻す</button></p>
+  <h3>島</h3>
+  <p><button class="btn" id="worldReset" type="button">島を最初の状態に戻す</button></p>
+</aside>
+<aside class="panel" id="pConn" hidden>
+  <div class="ph"><h2>接続</h2><button class="btn close" type="button">閉じる</button></div>
+  <label class="opt"><input type="radio" name="mode" id="mSample"><span><b>Claudeの利用枠</b><small id="noteSample"></small></span></label>
+  <label class="opt"><input type="radio" name="mode" id="mApi"><span><b>API</b><small id="noteApi"></small></span></label>
+  <div id="tierBox">
+    <h3>考える深さ</h3>
+    <select id="tier" aria-label="考える深さ"><option value="quick">速さ優先（Haiku相当）</option><option value="default">ふつう（Sonnet相当）</option><option value="complex">じっくり（Opus相当）</option></select>
+  </div>
+  <div id="apiBox">
+    <h3>モデル</h3>
+    <select id="model" aria-label="モデル"><option value="haiku">Haiku 5.5 — 入力$0.10／出力$0.50</option><option value="sonnet">Sonnet 5.5 — 入力$2／出力$10</option><option value="opus">Opus 5.5 — 入力$4／出力$20</option></select>
+    <p class="small">価格は100万トークンあたり。</p>
+    <h3>APIキー</h3>
+    <p class="small" id="keyState"></p>
+    <form id="keyForm" autocomplete="off"><input id="key" type="password" placeholder="sk-ant-…" aria-label="APIキー"><button class="btn">入れる</button></form>
+    <label class="opt"><input type="checkbox" id="saveKey"><span><b>この端末に保存する</b><small>保存しないと、ページを閉じたときに消えます。</small></span></label>
+    <p><button class="btn" id="forget" type="button">キーを消す</button></p>
+    <p class="warn">キーはこのブラウザの中だけで使い、ページのコードには書き込みません。ただし開発者ツールを開くと見えるので、このページは自分だけで使い、このゲーム専用のキーを作ってください。</p>
+    <h3>キーの用意</h3>
+    <ol class="steps small"><li>Claudeの設定の「APIクレジット」で、Consoleの組織と連携する</li><li><a href="https://platform.claude.com/" target="_blank" rel="noopener">Console（platform.claude.com）</a>の「API Keys」でキーを作る</li><li>ここに貼り付けて「入れる」</li></ol>
+  </div>
+</aside>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
+{
+// ==== config.js : 手触りの数値（すべてここに集約。画面の「調整」から変更できる） ====
+const CONFIG_DEFS = [
+  { key: 'partInterval', group: '組み立て', label: 'パーツが出る間隔', min: 0.02, max: 0.4, step: 0.01, def: 0.09, unit: '秒' },
+  { key: 'popTime', group: '組み立て', label: 'ポップの長さ', min: 0.1, max: 1.2, step: 0.05, def: 0.42, unit: '秒' },
+  { key: 'popBounce', group: '組み立て', label: '弾み', min: 0, max: 3, step: 0.1, def: 1.8, unit: '' },
+  { key: 'dropHeight', group: '組み立て', label: '落ちてくる高さ', min: 0, max: 6, step: 0.1, def: 1.2, unit: 'm' },
+  { key: 'objectGap', group: '組み立て', label: '次の物までの間', min: 0, max: 1.5, step: 0.05, def: 0.2, unit: '秒' },
+  { key: 'rotateSpeed', group: 'カメラ', label: '回転の速さ', min: 0.2, max: 2, step: 0.05, def: 0.8, unit: '' },
+  { key: 'zoomSpeed', group: 'カメラ', label: 'ズームの速さ', min: 0.2, max: 2, step: 0.05, def: 1.0, unit: '' },
+  { key: 'damping', group: 'カメラ', label: '止まるまでの滑り', min: 0.02, max: 0.3, step: 0.01, def: 0.08, unit: '' },
+  { key: 'focusTime', group: 'カメラ', label: '建てた物へ向く時間（0で向かない）', min: 0, max: 3, step: 0.1, def: 1.1, unit: '秒' },
+  { key: 'outline', group: '見た目', label: '輪郭の太さ', min: 0, max: 0.01, step: 0.0005, def: 0.0035, unit: '' },
+  { key: 'wind', group: '見た目', label: '草の揺れ', min: 0, max: 0.3, step: 0.01, def: 0.08, unit: '' },
+  { key: 'timeFade', group: '見た目', label: '時間帯が変わる時間', min: 0.2, max: 6, step: 0.1, def: 2.5, unit: '秒' },
+  { key: 'pixelRatio', group: '見た目', label: '解像度の上限（下げると軽くなる）', min: 0.75, max: 3, step: 0.25, def: 2, unit: '' },
+  { key: 'sfx', group: '音', label: '効果音の音量', min: 0, max: 1, step: 0.05, def: 0.5, unit: '' },
+];
+const CONFIG = {};
+for (const d of CONFIG_DEFS) CONFIG[d.key] = d.def;
+
+function loadConfig() {
+  try {
+    const s = JSON.parse(localStorage.getItem('kotonoha.config') || '{}');
+    for (const d of CONFIG_DEFS) if (typeof s[d.key] === 'number') CONFIG[d.key] = s[d.key];
+  } catch (e) { /* 保存なしでも動く */ }
+}
+function saveConfig() {
+  try { localStorage.setItem('kotonoha.config', JSON.stringify(CONFIG)); } catch (e) { }
+}
+function resetConfig() { for (const d of CONFIG_DEFS) CONFIG[d.key] = d.def; saveConfig(); }
+
+// 小さな共通関数
+const DEG = Math.PI / 180;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const num = (v, d) => (typeof v === 'number' && isFinite(v) ? v : (typeof v === 'string' && v.trim() !== '' && isFinite(+v) ? +v : d));
+const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+function col(v, d) { return (typeof v === 'string' && /^#?[0-9a-fA-F]{6}$/.test(v.trim())) ? (v.trim()[0] === '#' ? v.trim() : '#' + v.trim()) : d; }
+function arr3(v, d) { return Array.isArray(v) && v.length >= 3 ? [num(v[0], d[0]), num(v[1], d[1]), num(v[2], d[2])] : d.slice(); }
+let rngSeed = 12345;
+function rand() { rngSeed = (rngSeed * 1664525 + 1013904223) >>> 0; return rngSeed / 4294967296; }
+loadConfig();
+
+// ==== world.js : 描画・地形・水・草花・雲・空・時間帯 ====
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.pixelRatio));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.3, 1200);
+camera.position.set(0, 22, 34);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0.7, 0);
+controls.enableDamping = true;
+controls.minDistance = 7; controls.maxDistance = 95;
+controls.maxPolarAngle = 1.36; controls.minPolarAngle = 0.15;
+const effect = new OutlineEffect(renderer, { defaultThickness: CONFIG.outline, defaultColor: [0.17, 0.14, 0.25], defaultAlpha: 1 });
+
+// ---- トゥーン用マテリアル ----
+const gradTex = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, THREE.RedFormat);
+  t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t;
+})();
+const MATS = new Map(); const GLOWS = [];
+function noOutline(m) { m.userData.outlineParameters = { visible: false }; return m; }
+function withOutline(m) { m.userData.outlineParameters = { thickness: CONFIG.outline, color: [0.17, 0.14, 0.25] }; return m; }
+function toon(hex) {
+  if (MATS.has(hex)) return MATS.get(hex);
+  const m = withOutline(new THREE.MeshToonMaterial({ color: hex, gradientMap: gradTex }));
+  MATS.set(hex, m); return m;
+}
+function glowMat(hex, base = 0.25, em = hex) {
+  const key = 'g' + hex + base + em;
+  if (MATS.has(key)) return MATS.get(key);
+  const m = withOutline(new THREE.MeshToonMaterial({ color: hex, gradientMap: gradTex, emissive: em, emissiveIntensity: base }));
+  m.userData.glowBase = base; GLOWS.push(m); MATS.set(key, m); return m;
+}
+function setOutline(t) { for (const m of MATS.values()) if (m.userData.outlineParameters && m.userData.outlineParameters.visible !== false) m.userData.outlineParameters.thickness = t; }
+function flat(geo) { const g = geo.index ? geo.toNonIndexed() : geo; g.computeVertexNormals(); return g; }
+
+// ---- 地形 ----
+const POND = { x: 15, z: -11, r: 5.5, level: 0.35 };
+function hash(x, z) { const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return s - Math.floor(s); }
+function vnoise(x, z) {
+  const xi = Math.floor(x), zi = Math.floor(z), xf = x - xi, zf = z - zi;
+  const u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf);
+  const a = hash(xi, zi), b = hash(xi + 1, zi), c = hash(xi, zi + 1), d = hash(xi + 1, zi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function coastR(a) { return 38 + 3.5 * Math.sin(3 * a + 1.0) + 2.2 * Math.sin(5 * a + 2.3); }
+function H(x, z) {
+  const r = Math.hypot(x, z), cr = coastR(Math.atan2(z, x));
+  const land = smooth(cr + 5, cr - 5, r);
+  let h = -2.6 + land * 3.3;
+  const hills = vnoise(x * 0.07 + 3, z * 0.07 - 7) * 0.7 + vnoise(x * 0.15, z * 0.15) * 0.3;
+  h += land * smooth(15, 27, r) * Math.max(0, hills - 0.35) * 7.0;
+  h -= smooth(POND.r + 2.5, POND.r - 1.5, Math.hypot(x - POND.x, z - POND.z)) * 1.7;
+  return h;
+}
+function inPond(x, z, pad = 0) { return Math.hypot(x - POND.x, z - POND.z) < POND.r + 1.5 + pad; }
+function baseY(x, z) { const h = H(x, z); return inPond(x, z) ? Math.max(h, POND.level) : Math.max(h, 0); }
+
+const terrain = (() => {
+  const g = new THREE.PlaneGeometry(130, 130, 170, 170); g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position, colors = new Float32Array(p.count * 3), c = new THREE.Color();
+  const grass = new THREE.Color('#7cc95a'), grass2 = new THREE.Color('#a6d96a'), sand = new THREE.Color('#f1dca0'), wet = new THREE.Color('#d9bf86');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), h = H(x, z); p.setY(i, h);
+    if (h < -0.35) c.copy(wet); else if (h < 0.28) c.copy(sand);
+    else c.copy(grass).lerp(grass2, h > 2.2 ? 1 : (h > 1.2 ? 0.5 : 0));
+    colors.set([c.r, c.g, c.b], i * 3);
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3)); g.computeVertexNormals();
+  const m = noOutline(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradTex }));
+  const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.userData.ground = true; scene.add(mesh); return mesh;
+})();
+
+// ---- 水 ----
+const seaMat = noOutline(new THREE.MeshToonMaterial({ color: '#3aa6d8', gradientMap: gradTex, transparent: true, opacity: 0.8 }));
+const sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2), seaMat);
+sea.userData.ground = true; scene.add(sea);
+const pondMat = noOutline(new THREE.MeshToonMaterial({ color: '#56c3e6', gradientMap: gradTex, transparent: true, opacity: 0.85 }));
+const pond = new THREE.Mesh(new THREE.CircleGeometry(POND.r + 1.5, 48).rotateX(-Math.PI / 2), pondMat);
+pond.position.set(POND.x, POND.level, POND.z); pond.userData.ground = true; scene.add(pond);
+const foams = [0, 1].map(k => {
+  const N = 160, pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const a = i / N * Math.PI * 2; let lo = 15, hi = 60;
+    for (let j = 0; j < 30; j++) { const m = (lo + hi) / 2; if (H(Math.cos(a) * m, Math.sin(a) * m) > 0) lo = m; else hi = m; }
+    const r0 = lo + 0.2 + k * 1.4, r1 = r0 + 0.55;
+    pos.push(Math.cos(a) * r0, 0.04, Math.sin(a) * r0, Math.cos(a) * r1, 0.04, Math.sin(a) * r1);
+    if (i < N) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  const m = noOutline(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+  const mesh = new THREE.Mesh(g, m); mesh.renderOrder = 2; scene.add(mesh); return mesh;
+});
+
+// ---- 草と花（建物の下は消す） ----
+const grassMat = noOutline(new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: gradTex }));
+const windU = { uTime: { value: 0 }, uWind: { value: CONFIG.wind } };
+grassMat.onBeforeCompile = sh => {
+  sh.uniforms.uTime = windU.uTime; sh.uniforms.uWind = windU.uWind;
+  sh.vertexShader = 'uniform float uTime; uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+    `#include <begin_vertex>
+    #ifdef USE_INSTANCING
+      vec2 ip = instanceMatrix[3].xz;
+    #else
+      vec2 ip = vec2(0.0);
+    #endif
+    float sw = sin(uTime * 1.7 + ip.x * 0.35 + ip.y * 0.27) * uWind * max(position.y, 0.0) * 2.0;
+    transformed.x += sw; transformed.z += sw * 0.5;`);
+};
+function scatter(count, geo, mat, colors, scaleR, yOff) {
+  const mesh = new THREE.InstancedMesh(geo, mat, count), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
+  const spots = []; let n = 0, tries = 0;
+  while (n < count && tries < count * 20) {
+    tries++; const x = (rand() - 0.5) * 84, z = (rand() - 0.5) * 84, h = H(x, z);
+    if (h < 0.5 || inPond(x, z, 1)) continue;
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28); s.setScalar(scaleR[0] + rand() * (scaleR[1] - scaleR[0]));
+    p.set(x, h + yOff, z); m4.compose(p, q, s); mesh.setMatrixAt(n, m4);
+    mesh.setColorAt(n, c.set(colors[Math.floor(rand() * colors.length)])); spots.push({ x, z, m: m4.clone() }); n++;
+  }
+  mesh.count = n; mesh.instanceMatrix.needsUpdate = true; mesh.userData.spots = spots; scene.add(mesh); return mesh;
+}
+const tufts = scatter(2600, new THREE.ConeGeometry(0.1, 0.5, 3).translate(0, 0.25, 0), grassMat, ['#5fb043', '#6cbf4c', '#86cf58', '#9ad866'], [0.7, 1.4], -0.02);
+const flowers = scatter(520, new THREE.SphereGeometry(0.1, 6, 4), noOutline(new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: gradTex })), ['#ffffff', '#ffe066', '#ff8fb1', '#b78cff'], [0.8, 1.3], 0.3);
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+function clearGrass(x, z, r) {
+  for (const im of [tufts, flowers]) {
+    let ch = false;
+    im.userData.spots.forEach((s, i) => { if (Math.hypot(s.x - x, s.z - z) < r) { im.setMatrixAt(i, ZERO); ch = true; } });
+    if (ch) im.instanceMatrix.needsUpdate = true;
+  }
+}
+function restoreGrass() { for (const im of [tufts, flowers]) { im.userData.spots.forEach((s, i) => im.setMatrixAt(i, s.m)); im.instanceMatrix.needsUpdate = true; } }
+
+// ---- 空・雲・星・光 ----
+const skyU = { top: { value: new THREE.Color('#3fa6ee') }, hor: { value: new THREE.Color('#d6f0ff') } };
+const sky = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), noOutline(new THREE.ShaderMaterial({
+  uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform vec3 top; uniform vec3 hor; varying vec3 vP; void main(){ float t = pow(clamp(vP.y * 1.7, 0.0, 1.0), 0.8); gl_FragColor = vec4(mix(hor, top, t), 1.0);\n#include <colorspace_fragment>\n}',
+})));
+sky.renderOrder = -1; scene.add(sky);
+scene.fog = new THREE.Fog('#d6f0ff', 130, 360);
+const stars = (() => {
+  const pos = [];
+  for (let i = 0; i < 500; i++) { const a = rand() * 6.28, y = 0.15 + rand() * 0.85, r = Math.sqrt(1 - y * y); pos.push(Math.cos(a) * r * 450, y * 450, Math.sin(a) * r * 450); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const p = new THREE.Points(g, noOutline(new THREE.PointsMaterial({ color: '#ffffff', size: 2.2, sizeAttenuation: false, transparent: true, opacity: 0, fog: false, depthWrite: false })));
+  scene.add(p); return p;
+})();
+const hemi = new THREE.HemisphereLight('#dff1ff', '#6f8f52', 1.2); scene.add(hemi);
+const sun = new THREE.DirectionalLight('#ffffff', 2.7);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 220 });
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+scene.add(sun, sun.target);
+const cloudMat = withOutline(new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: gradTex })); MATS.set('cloud', cloudMat);
+const clouds = [];
+for (let i = 0; i < 10; i++) {
+  const g = new THREE.Group(), n = 4 + Math.floor(rand() * 3);
+  for (let j = 0; j < n; j++) {
+    const s = 2 + rand() * 2.6, m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), cloudMat);
+    m.scale.set(s, s * 0.8, s); m.position.set((j - n / 2) * 2.4 + rand(), rand() * 1.2, rand() * 2 - 1); g.add(m);
+  }
+  g.position.set((rand() - 0.5) * 180, 26 + rand() * 10, (rand() - 0.5) * 140); g.userData.v = 0.6 + rand() * 0.8;
+  scene.add(g); clouds.push(g);
+}
+
+// ---- 時間帯 ----
+const TIMES = {
+  morning: { top: '#86c9f2', hor: '#ffe0c4', sun: '#fff0d6', sunI: 2.3, hs: '#cfe8ff', hg: '#7a8f5a', hi: 1.1, dir: [-0.7, 0.5, 0.35], night: 0, sea: '#4ab0dc' },
+  day: { top: '#3fa6ee', hor: '#d6f0ff', sun: '#ffffff', sunI: 2.7, hs: '#dff1ff', hg: '#6f8f52', hi: 1.2, dir: [0.35, 0.85, 0.3], night: 0, sea: '#3aa6d8' },
+  evening: { top: '#5468b8', hor: '#ffae78', sun: '#ffb06a', sunI: 2.1, hs: '#ffc9a0', hg: '#5b4a6a', hi: 0.9, dir: [0.8, 0.32, -0.2], night: 0.3, sea: '#4a78b8' },
+  night: { top: '#081433', hor: '#24346a', sun: '#9db2ff', sunI: 0.7, hs: '#3c4e8c', hg: '#1e2340', hi: 0.55, dir: [-0.3, 0.75, -0.5], night: 1, sea: '#1d3f78' },
+};
+const TOD = { name: 'day', from: null, k: 1, cur: null };
+function todSnapshot(t) {
+  return { top: new THREE.Color(t.top), hor: new THREE.Color(t.hor), sun: new THREE.Color(t.sun), sunI: t.sunI, hs: new THREE.Color(t.hs), hg: new THREE.Color(t.hg), hi: t.hi, dir: new THREE.Vector3(...t.dir).normalize(), night: t.night, sea: new THREE.Color(t.sea) };
+}
+TOD.cur = todSnapshot(TIMES.day);
+function setTime(name, instant) {
+  if (!TIMES[name]) return false;
+  TOD.from = { ...TOD.cur, top: TOD.cur.top.clone(), hor: TOD.cur.hor.clone(), sun: TOD.cur.sun.clone(), hs: TOD.cur.hs.clone(), hg: TOD.cur.hg.clone(), dir: TOD.cur.dir.clone(), sea: TOD.cur.sea.clone() };
+  TOD.to = todSnapshot(TIMES[name]); TOD.name = name; TOD.k = instant ? 1 : 0;
+  if (instant) TOD.cur = TOD.to;
+  return true;
+}
+function updateTime(dt) {
+  if (TOD.k < 1 && TOD.to) {
+    TOD.k = Math.min(1, TOD.k + dt / Math.max(0.05, CONFIG.timeFade));
+    const k = smooth(0, 1, TOD.k), a = TOD.from, b = TOD.to, c = TOD.cur = {};
+    for (const key of ['top', 'hor', 'sun', 'hs', 'hg', 'sea']) c[key] = a[key].clone().lerp(b[key], k);
+    c.sunI = a.sunI + (b.sunI - a.sunI) * k; c.hi = a.hi + (b.hi - a.hi) * k; c.night = a.night + (b.night - a.night) * k;
+    c.dir = a.dir.clone().lerp(b.dir, k).normalize();
+  }
+  const c = TOD.cur;
+  skyU.top.value.copy(c.top); skyU.hor.value.copy(c.hor); scene.fog.color.copy(c.hor);
+  sun.color.copy(c.sun); sun.intensity = c.sunI; hemi.color.copy(c.hs); hemi.groundColor.copy(c.hg); hemi.intensity = c.hi;
+  sun.target.position.copy(controls.target); sun.position.copy(controls.target).addScaledVector(c.dir, 90);
+  seaMat.color.copy(c.sea); pondMat.color.copy(c.sea).lerp(new THREE.Color('#ffffff'), 0.15);
+  stars.material.opacity = Math.max(0, c.night - 0.3) / 0.7;
+  for (const m of GLOWS) m.emissiveIntensity = m.userData.glowBase + c.night * 1.1;
+  cloudMat.color.set('#ffffff').lerp(new THREE.Color('#7d8bc0'), c.night);
+}
+
+// ---- カメラの向き（Claudeに渡す） ----
+function viewInfo() {
+  const f = new THREE.Vector3().subVectors(controls.target, camera.position); f.y = 0;
+  if (f.lengthSq() < 1e-6) f.set(0, 0, -1); f.normalize();
+  const rot = Math.round(Math.atan2(-f.x, -f.z) / DEG);
+  return { fx: f.x, fz: f.z, rx: -f.z, rz: f.x, focus: { x: controls.target.x, z: controls.target.z }, faceRot: rot };
+}
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, CONFIG.pixelRatio));
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  camera.setViewOffset(w, h, 0, h * 0.14, w, h); // 下のチャット欄のぶん、画面の中心を少し上にずらす
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+
+// ==== audio.js : 効果音（WebAudioで合成） ====
+let AC = null, master = null;
+function audioInit() {
+  if (AC) { if (AC.state === 'suspended') AC.resume().catch(() => { }); return; }
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); master = AC.createGain(); master.gain.value = CONFIG.sfx; master.connect(AC.destination); } catch (e) { AC = null; }
+}
+function setVolume() { if (master) master.gain.value = CONFIG.sfx; }
+function tone(type, f0, f1, t0, len, vol) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + len * 0.5);
+  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+  o.connect(g).connect(master); o.start(t0); o.stop(t0 + len + 0.02);
+}
+// パーツが出る「ポン」：後のパーツほど高く
+function sfxPop(i, n) {
+  if (!AC || CONFIG.sfx <= 0) return;
+  const f = 300 + (n > 1 ? i / (n - 1) : 0.5) * 420 + Math.random() * 25;
+  tone('triangle', f * 1.7, f, AC.currentTime, 0.16, 0.3);
+}
+// 指示が全部終わった「ピロン」
+function sfxDone() {
+  if (!AC || CONFIG.sfx <= 0) return; const t = AC.currentTime;
+  tone('sine', 784, 784, t, 0.25, 0.22); tone('sine', 1175, 1175, t + 0.11, 0.35, 0.22);
+}
+// 消える「ボフッ」
+function sfxPoof() {
+  if (!AC || CONFIG.sfx <= 0) return; const t = AC.currentTime, len = 0.32;
+  const buf = AC.createBuffer(1, AC.sampleRate * len, AC.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
+  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = buf; f.type = 'lowpass'; f.frequency.setValueAtTime(1800, t); f.frequency.exponentialRampToValueAtTime(200, t + len); g.gain.value = 0.5;
+  s.connect(f).connect(g).connect(master); s.start(t);
+}
+// 送信の「ピッ」
+function sfxSend() { if (!AC || CONFIG.sfx <= 0) return; tone('sine', 660, 990, AC.currentTime, 0.12, 0.15); }
+
+// ==== objects.js : 建物などの組み立て・配置・アニメ・選択 ====
+const OBJ = new Map();            // id -> 記録 {id, kind, name, params, x, z, rot, y0, r, h, group, spinners, initial}
+const seq = {};
+const root = new THREE.Group(); scene.add(root);
+
+// ---- 時間で動くもの（ゲーム時間で進む） ----
+const tweens = [];
+function tween(d, delay, fn, done, start) { tweens.push({ t: -delay, d: Math.max(0.001, d), fn, done, start, started: false }); }
+function updateTweens(dt) {
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const w = tweens[i]; w.t += dt; if (w.t < 0) continue;
+    if (!w.started) { w.started = true; w.start && w.start(); }
+    const k = Math.min(1, w.t / w.d); w.fn(k);
+    if (k >= 1) { tweens.splice(tweens.indexOf(w), 1); w.done && w.done(); }
+  }
+}
+const wait = s => new Promise(r => tween(Math.max(0.001, s), 0, () => { }, r));
+const easeOutBack = (k, s) => 1 + (s + 1) * Math.pow(k - 1, 3) + s * Math.pow(k - 1, 2);
+
+// ---- 基本形状（すべて「大きさ1」。s で実寸にする） ----
+const PRIM = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  cylinder: new THREE.CylinderGeometry(0.5, 0.5, 1, 18),
+  cone: new THREE.ConeGeometry(0.5, 1, 18),
+  sphere: new THREE.SphereGeometry(0.5, 18, 12),
+  hemisphere: new THREE.SphereGeometry(0.5, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 2, 1).translate(0, -0.5, 0),
+  pyramid: flat(new THREE.ConeGeometry(Math.SQRT1_2, 1, 4).rotateY(Math.PI / 4)),
+  torus: new THREE.TorusGeometry(0.4, 0.1, 10, 28),
+  wedge: (() => { const s = new THREE.Shape(); s.moveTo(-0.5, -0.5); s.lineTo(0.5, -0.5); s.lineTo(-0.5, 0.5); s.closePath(); return flat(new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5)); })(),
+};
+const PINE = flat(new THREE.ConeGeometry(0.5, 1, 7));
+const ROCK = flat(new THREE.DodecahedronGeometry(0.6, 0));
+
+function shade(hex, k) { const c = new THREE.Color(hex); c.offsetHSL(0, 0, k); return '#' + c.getHexString(); }
+function mk(geo, matOrHex, x, y, z, o = {}) {
+  const m = new THREE.Mesh(geo, typeof matOrHex === 'string' ? toon(matOrHex) : matOrHex);
+  m.position.set(x, y, z); if (o.s) m.scale.set(o.s[0], o.s[1], o.s[2]); if (o.r) m.rotation.set(o.r[0], o.r[1], o.r[2]);
+  m.castShadow = o.shadow !== false; m.receiveShadow = true; return m;
+}
+function grp(...ms) { const g = new THREE.Group(); ms.forEach(m => m && g.add(m)); return g; }
+const WIN = () => glowMat('#cfe9ff', 0, '#ffc860');
+
+// ---- 家 ----
+function gableRoof(w, d, roofC, wallC) {
+  const along = w >= d, L = along ? w : d, S = along ? d : w, k = 0.75, half = S / 2, rh = half * k, run = half + 0.45, sl = Math.atan(k);
+  const g = new THREE.Group();
+  for (const sg of [-1, 1]) { const m = mk(PRIM.box, roofC, 0, rh - run * k / 2 + 0.13, sg * run / 2, { s: [L + 0.8, 0.24, run / Math.cos(sl) + 0.06] }); m.rotation.x = sg * sl; g.add(m); }
+  const tri = new THREE.Shape(); tri.moveTo(-half, 0); tri.lineTo(half, 0); tri.lineTo(0, rh); tri.closePath();
+  g.add(mk(new THREE.ExtrudeGeometry(tri, { depth: L, bevelEnabled: false }).translate(0, 0, -L / 2).rotateY(Math.PI / 2), wallC, 0, 0, 0));
+  g.add(mk(PRIM.box, shade(roofC, -0.1), 0, rh + 0.2, 0, { s: [L + 0.9, 0.22, 0.42] }));
+  if (!along) g.rotation.y = Math.PI / 2;
+  return { g, rh, surf: (ax, az) => rh * (1 - Math.abs(along ? az : ax) / half) };
+}
+function hipRoof(w, d, roofC) {
+  const rh = Math.min(w, d) * 0.45, W = w + 0.8, D = d + 0.8;
+  return { g: grp(mk(PRIM.pyramid, roofC, 0, rh / 2, 0, { s: [W, rh, D] })), rh, surf: (ax, az) => rh * (1 - Math.max(Math.abs(ax) / (W / 2), Math.abs(az) / (D / 2))) };
+}
+function flatRoof(w, d, roofC, trimC) {
+  return { g: grp(mk(PRIM.box, trimC, 0, 0.15, 0, { s: [w + 0.35, 0.3, d + 0.35] }), mk(PRIM.box, roofC, 0, 0.34, 0, { s: [w - 0.3, 0.12, d - 0.3] })), rh: 0.4, surf: () => 0.4 };
+}
+function windowsFor(w, d, y0, fh, ground, trimC) {
+  const g = new THREE.Group(), y = y0 + fh * 0.55;
+  const win = (x, z, ry) => { const wg = grp(mk(PRIM.box, trimC, 0, 0, 0, { s: [0.95, 0.95, 0.1], shadow: false }), mk(PRIM.box, WIN(), 0, 0, 0.04, { s: [0.72, 0.72, 0.1], shadow: false })); wg.position.set(x, y, z); wg.rotation.y = ry; g.add(wg); };
+  const nf = Math.max(1, Math.floor((w - 0.6) / 2.2));
+  for (let i = 0; i < nf; i++) { const x = (i - (nf - 1) / 2) * (w / nf); if (!(ground && Math.abs(x) < 1.1)) win(x, d / 2 + 0.03, 0); win(x, -d / 2 - 0.03, Math.PI); }
+  const ns = Math.max(1, Math.floor((d - 0.6) / 2.4));
+  for (let i = 0; i < ns; i++) { const z = (i - (ns - 1) / 2) * (d / ns); win(w / 2 + 0.03, z, Math.PI / 2); win(-w / 2 - 0.03, z, -Math.PI / 2); }
+  return g;
+}
+function buildHouse(p) {
+  const w = clamp(num(p.w, 6), 3, 16), d = clamp(num(p.d, 5), 3, 16), fl = clamp(Math.round(num(p.floors, 1)), 1, 5);
+  const wall = col(p.wall, '#f4e3c3'), roof = col(p.roof, '#d9534f'), trim = col(p.trim, shade(wall, -0.2)), door = col(p.door, '#8a5a3b');
+  const fh = 2.5, base = 0.35, parts = [mk(PRIM.box, '#a3a7ad', 0, base - 0.8, 0, { s: [w + 0.5, 1.6, d + 0.5] })];
+  for (let f = 0; f < fl; f++) {
+    const y0 = base + f * fh;
+    parts.push(mk(PRIM.box, wall, 0, y0 + fh / 2, 0, { s: [w, fh, d] }));
+    if (p.windows !== false) parts.push(windowsFor(w, d, y0, fh, f === 0, trim));
+    if (f < fl - 1) parts.push(mk(PRIM.box, trim, 0, y0 + fh, 0, { s: [w + 0.22, 0.22, d + 0.22] }));
+  }
+  const top = base + fl * fh, rt = String(p.roofType || 'gable');
+  const R = rt === 'flat' ? flatRoof(w, d, roof, trim) : rt === 'hip' ? hipRoof(w, d, roof) : gableRoof(w, d, roof, wall);
+  R.g.position.y = top; parts.push(R.g);
+  parts.push(grp(mk(PRIM.box, door, 0, base + 0.9, d / 2 + 0.06, { s: [1.05, 1.8, 0.14] }), mk(PRIM.sphere, '#ffd34d', 0.32, base + 0.9, d / 2 + 0.16, { s: [0.14, 0.14, 0.14], shadow: false }), mk(PRIM.box, '#b9bcc2', 0, base - 0.05, d / 2 + 0.45, { s: [1.6, 0.25, 0.7] })));
+  if (p.chimney) { const cx = w * 0.22, cz = -d * 0.18; parts.push(mk(PRIM.box, '#9b6e5e', cx, top + R.surf(cx, cz) + 0.5, cz, { s: [0.62, 1.7, 0.62] })); }
+  return { parts, r: Math.hypot(w, d) / 2 + 0.3, h: top + R.rh };
+}
+
+// ---- 自然・小物 ----
+function buildTree(p) {
+  const kind = String(p.kind || 'round'), h = clamp(num(p.h, 1), 0.4, 3), trunk = col(p.trunk, '#8a5a3b');
+  const leaf = col(p.color, { round: '#4fae4a', sakura: '#ffb7d0', autumn: '#f29a3a', pine: '#2f8a4a', palm: '#4caf50', bush: '#5bb54f' }[kind] || '#4fae4a');
+  const parts = [];
+  if (kind === 'pine') {
+    parts.push(mk(PRIM.cylinder, trunk, 0, 0.8 * h, 0, { s: [0.4 * h, 1.6 * h, 0.4 * h] }));
+    for (let i = 0; i < 3; i++) { const s = (2.7 - i * 0.7) * h; parts.push(mk(PINE, shade(leaf, i * 0.04), 0, (1.9 + i * 1.05) * h, 0, { s: [s, 1.9 * h, s] })); }
+    return { parts, r: 1.3 * h, h: 5 * h };
+  }
+  if (kind === 'palm') {
+    for (let i = 0; i < 5; i++) parts.push(mk(PRIM.cylinder, '#b08a5a', i * 0.13 * h, (0.45 + i * 0.85) * h, 0, { s: [0.36 * h, 0.95 * h, 0.36 * h], r: [0, 0, -0.08] }));
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; parts.push(mk(PRIM.sphere, leaf, 0.6 * h + Math.cos(a) * 1.1 * h, 4.4 * h, Math.sin(a) * 1.1 * h, { s: [2.4 * h, 0.2 * h, 0.75 * h], r: [0, -a, -0.35] })); }
+    return { parts, r: 1.4 * h, h: 5 * h };
+  }
+  if (kind === 'bush') {
+    parts.push(mk(PRIM.sphere, leaf, 0, 0.55 * h, 0, { s: [1.6 * h, 1.2 * h, 1.5 * h] }), mk(PRIM.sphere, shade(leaf, 0.05), 0.6 * h, 0.45 * h, 0.3 * h, { s: [1.0 * h, 0.9 * h, 1.0 * h] }));
+    return { parts, r: 1.0 * h, h: 1.2 * h };
+  }
+  parts.push(mk(PRIM.cylinder, trunk, 0, 1.0 * h, 0, { s: [0.45 * h, 2.0 * h, 0.45 * h] }));
+  parts.push(mk(PRIM.sphere, leaf, 0, 2.9 * h, 0, { s: [2.6 * h, 2.3 * h, 2.6 * h] }));
+  parts.push(mk(PRIM.sphere, shade(leaf, 0.05), 0.8 * h, 2.4 * h, 0.5 * h, { s: [1.6 * h, 1.4 * h, 1.6 * h] }));
+  parts.push(mk(PRIM.sphere, shade(leaf, -0.04), -0.7 * h, 3.4 * h, -0.3 * h, { s: [1.5 * h, 1.3 * h, 1.5 * h] }));
+  return { parts, r: 1.4 * h, h: 4 * h };
+}
+function buildRock(p) {
+  const s = clamp(num(p.s, 1), 0.3, 5), c = col(p.color, '#9aa0a8'), n = s > 1.5 ? 3 : 2, parts = [];
+  const offs = [[0, 0], [0.9, 0.4], [-0.7, -0.4]];
+  for (let i = 0; i < n; i++) { const k = i ? 0.5 : 1; parts.push(mk(ROCK, shade(c, i * 0.04), offs[i][0] * s, 0.3 * s * k, offs[i][1] * s, { s: [1.2 * s * k, 0.85 * s * k, 1.0 * s * k], r: [rand() * 0.5, rand() * 6.28, rand() * 0.5] })); }
+  return { parts, r: 1.1 * s, h: s };
+}
+function buildLamp(p) {
+  const c = col(p.color, '#ffd36b'), iron = '#4a4560';
+  return { parts: [mk(PRIM.cylinder, iron, 0, 0.15, 0, { s: [0.45, 0.3, 0.45] }), mk(PRIM.cylinder, iron, 0, 1.4, 0, { s: [0.16, 2.5, 0.16] }), grp(mk(PRIM.box, iron, 0, 2.68, 0, { s: [0.62, 0.1, 0.62] }), mk(PRIM.box, glowMat(c, 0.15, c), 0, 2.98, 0, { s: [0.44, 0.55, 0.44] })), mk(PRIM.pyramid, iron, 0, 3.45, 0, { s: [0.78, 0.42, 0.78] })], r: 0.45, h: 3.7 };
+}
+function buildFlowers(p, ctx) {
+  const r = clamp(num(p.r, 2), 0.5, 8), n = clamp(Math.round(num(p.n, 20)), 3, 80);
+  let cs = Array.isArray(p.colors) ? p.colors.map(c => col(c, null)).filter(Boolean) : [];
+  if (!cs.length) cs = ['#ffe066', '#ff8fb1', '#ffffff', '#b78cff'];
+  const parts = [];
+  for (let i = 0; i < n; i++) {
+    const a = rand() * 6.28, dd = Math.sqrt(rand()) * r, x = Math.cos(a) * dd, z = Math.sin(a) * dd, gy = baseY(ctx.x + x, ctx.z + z) - ctx.y0;
+    parts.push(grp(mk(PRIM.cylinder, '#4f9a3a', x, gy + 0.2, z, { s: [0.05, 0.4, 0.05], shadow: false }), mk(PRIM.sphere, cs[i % cs.length], x, gy + 0.45, z, { s: [0.3, 0.2, 0.3], shadow: false })));
+  }
+  return { parts, r, h: 0.6, fast: true };
+}
+function buildFence(p, ctx) {
+  const { x1, z1, x2, z2, len } = ctx.line, c = col(p.color, '#c98d5a'), n = Math.max(1, Math.round(len / 1.5)), parts = [], posts = [];
+  for (let i = 0; i <= n; i++) { const t = i / n; posts.push({ lx: (t - 0.5) * len, gy: baseY(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t) - ctx.y0 }); }
+  posts.forEach((q, i) => {
+    parts.push(mk(PRIM.box, c, q.lx, q.gy + 0.55, 0, { s: [0.22, 1.1, 0.22] }));
+    if (i) { const a = posts[i - 1], dx = q.lx - a.lx, dy = q.gy - a.gy, L = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+      parts.push(grp(...[0.4, 0.85].map(hh => mk(PRIM.box, shade(c, 0.05), (a.lx + q.lx) / 2, (a.gy + q.gy) / 2 + hh, 0, { s: [L, 0.13, 0.1], r: [0, 0, ang] })))); }
+  });
+  return { parts, r: len / 2, h: 1.1, fast: true };
+}
+function buildPath(p, ctx) {
+  const w = clamp(num(p.w, 1.4), 0.5, 5), c = col(p.color, '#d8b878'), pts = ctx.pts, parts = [], clear = [];
+  for (let i = 1; i < pts.length && parts.length < 240; i++) {
+    const [ax, az] = pts[i - 1], [bx, bz] = pts[i], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 0.75));
+    for (let j = (i === 1 ? 0 : 1); j <= n && parts.length < 240; j++) {
+      const t = j / n, side = (rand() - 0.5) * w * 0.35, nx = -(bz - az) / (L || 1), nz = (bx - ax) / (L || 1);
+      const wx = ax + (bx - ax) * t + nx * side, wz = az + (bz - az) * t + nz * side, s = w * (0.45 + rand() * 0.2);
+      parts.push(mk(PRIM.cylinder, shade(c, (rand() - 0.5) * 0.08), wx - ctx.x, baseY(wx, wz) - ctx.y0 + 0.05, wz - ctx.z, { s: [s, 0.1, s * 0.85], r: [0, rand() * 3, 0], shadow: false }));
+      clear.push([wx, wz, w * 0.6]);
+    }
+  }
+  return { parts, r: 1, h: 0.1, fast: true, clear };
+}
+// ---- 自由形状（基本形状の組み合わせ・入れ子・回転） ----
+function shapePart(sp, depth, cnt) {
+  const shape = String(sp.shape || 'box'); let o;
+  if (shape === 'group' && depth < 4) {
+    o = new THREE.Group(); for (const ch of shapeParts(sp.parts, depth + 1, cnt)) o.add(ch);
+    const s = arr3(sp.s, [1, 1, 1]).map(v => clamp(Math.abs(v), 0.05, 20)); o.scale.set(s[0], s[1], s[2]);
+  } else {
+    const c = col(sp.c || sp.color, '#d9d4c7'), s = arr3(sp.s, [1, 1, 1]).map(v => clamp(Math.abs(v), 0.02, 60));
+    o = mk(PRIM[shape] || PRIM.box, sp.glow ? glowMat(c, 0.3, c) : c, 0, 0, 0, { s, shadow: Math.max(...s) > 0.25 });
+  }
+  const pp = arr3(sp.p, [0, 0, 0]).map(v => clamp(v, -60, 80)), r = arr3(sp.r, [0, 0, 0]);
+  o.position.set(pp[0], pp[1], pp[2]); o.rotation.set(r[0] * DEG, r[1] * DEG, r[2] * DEG);
+  if (sp.spin) { const s = arr3(sp.spin, [0, 0, 0]).map(v => clamp(v, -12, 12)); if (s.some(v => v)) o.userData.spin = s; }
+  return o;
+}
+function shapeParts(list, depth, cnt) {
+  const out = []; if (!Array.isArray(list)) return out;
+  for (const sp of list) { if (cnt.n >= 180) break; if (!sp || typeof sp !== 'object') continue; cnt.n++; out.push(shapePart(sp, depth, cnt)); }
+  return out;
+}
+function buildShape(p) {
+  const parts = shapeParts(p.parts, 0, { n: 0 });
+  if (!parts.length) parts.push(mk(PRIM.box, '#d9d4c7', 0, 0.5, 0));
+  const g = grp(...parts); g.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(g); parts.forEach(m => g.remove(m));
+  const ex = Math.max(Math.abs(b.min.x), Math.abs(b.max.x)), ez = Math.max(Math.abs(b.min.z), Math.abs(b.max.z));
+  return { parts, r: clamp(Math.hypot(ex, ez) * 0.85, 0.4, 40), h: b.max.y };
+}
+const BUILDERS = { house: buildHouse, tree: buildTree, rock: buildRock, lamp: buildLamp, flowers: buildFlowers, fence: buildFence, path: buildPath, shape: buildShape };
+const KINDS = Object.keys(BUILDERS);
+const FIXED = new Set(['fence', 'path', 'flowers']);
+const NAMES = { house: '家', tree: '木', rock: '岩', lamp: '街灯', flowers: '花壇', fence: '柵', path: '小道', shape: '建物' };
+
+// ---- 配置 ----
+function isFree(x, z, r, ignore) {
+  if (Math.hypot(x, z) > coastR(Math.atan2(z, x)) - 4 - r) return false;
+  if (inPond(x, z, r)) return false;
+  for (const o of OBJ.values()) { if (o.id === ignore || FIXED.has(o.kind)) continue; if (Math.hypot(o.x - x, o.z - z) < o.r + r + 0.3) return false; }
+  return true;
+}
+function findFree(x, z, r, ignore) {
+  if (isFree(x, z, r, ignore)) return [x, z, false];
+  for (let i = 1; i < 260; i++) { const a = i * 2.39996, d = Math.sqrt(i) * 1.0; const nx = x + Math.cos(a) * d, nz = z + Math.sin(a) * d; if (isFree(nx, nz, r, ignore)) return [nx, nz, true]; }
+  return [x, z, true];
+}
+function groundFor(x, z, r, kind) {
+  if (kind !== 'house' && kind !== 'shape') return baseY(x, z) - 0.05;
+  let m = baseY(x, z); const k = r * 0.65;
+  for (const [a, b] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) m = Math.max(m, baseY(x + a * k, z + b * k));
+  return kind === 'house' ? m : baseY(x, z);
+}
+function newId(kind) { let id; do { seq[kind] = (seq[kind] || 0) + 1; id = kind + seq[kind]; } while (OBJ.has(id)); return id; }
+function noteId(id) { const m = /^([a-z]+)(\d+)$/.exec(id); if (m) seq[m[1]] = Math.max(seq[m[1]] || 0, +m[2]); }
+
+function animateParts(parts, delay, fast) {
+  const iv = CONFIG.partInterval * (fast ? 0.35 : 1), n = parts.length;
+  parts.forEach((m, i) => {
+    const fp = m.position.clone(), fs = m.scale.clone(); m.visible = false; m.scale.setScalar(1e-4);
+    tween(CONFIG.popTime, delay + i * iv, k => {
+      const e = Math.max(1e-4, easeOutBack(k, CONFIG.popBounce)), dk = Math.min(1, k * 1.5);
+      m.scale.set(fs.x * e, fs.y * e, fs.z * e); m.position.set(fp.x, fp.y + (1 - dk) * (1 - dk) * CONFIG.dropHeight, fp.z);
+    }, null, () => { m.visible = true; if (!fast || i % 4 === 0) sfxPop(i, n); });
+  });
+  return delay + Math.max(0, n - 1) * iv + CONFIG.popTime;
+}
+
+// 物を1つ作る。{rec, dur}を返す
+function makeObject(kind, p, opts = {}) {
+  p = { ...p }; delete p.op; delete p.id;
+  if (p.seed == null) p.seed = Math.floor(Math.random() * 1e9);
+  const keep = rngSeed; rngSeed = p.seed >>> 0;
+  const fv = viewInfo().focus;
+  let x = clamp(num(p.x, fv.x), -60, 60), z = clamp(num(p.z, fv.z), -60, 60), rot = num(p.rot, 0), moved = false, built, y0;
+  if (kind === 'fence') {
+    const x1 = num(p.x1, x - 3), z1 = num(p.z1, z), x2 = num(p.x2, x + 3), z2 = num(p.z2, z), len = clamp(Math.hypot(x2 - x1, z2 - z1), 0.5, 80);
+    x = (x1 + x2) / 2; z = (z1 + z2) / 2; rot = Math.atan2(-(z2 - z1), x2 - x1) / DEG; y0 = baseY(x, z);
+    Object.assign(p, { x1, z1, x2, z2 }); built = buildFence(p, { y0, line: { x1, z1, x2, z2, len } });
+  } else if (kind === 'path') {
+    let pts = Array.isArray(p.points) ? p.points.filter(q => Array.isArray(q) && q.length >= 2).map(q => [clamp(num(q[0], 0), -60, 60), clamp(num(q[1], 0), -60, 60)]).slice(0, 40) : [];
+    if (pts.length < 2) pts = [[x, z], [x + 4, z]];
+    p.points = pts; x = pts[0][0]; z = pts[0][1]; rot = 0; y0 = baseY(x, z);
+    built = buildPath(p, { x, z, y0, pts });
+  } else if (kind === 'flowers') {
+    y0 = baseY(x, z); rot = 0; built = buildFlowers(p, { x, z, y0 });
+  } else {
+    built = BUILDERS[kind](p);
+    if (kind === 'shape' && p.free === true) { y0 = baseY(x, z); }
+    else { if (!opts.noPlace) { const f = findFree(x, z, built.r, opts.id); moved = f[2]; x = f[0]; z = f[1]; } y0 = groundFor(x, z, built.r, kind); }
+  }
+  rngSeed = keep;
+  const id = opts.id || newId(kind); noteId(id);
+  const g = grp(...built.parts); g.position.set(x, y0, z); g.rotation.y = rot * DEG; root.add(g);
+  const rec = { id, kind, name: String(p.name || opts.name || NAMES[kind]).slice(0, 30), params: Object.assign(p, { x, z, rot }), x, z, rot, y0, r: built.r, h: built.h, group: g, spinners: [], initial: !!opts.initial };
+  g.traverse(o => { o.userData.oid = id; if (o.userData.spin) rec.spinners.push(o); });
+  OBJ.set(id, rec);
+  if (built.clear) built.clear.forEach(c => clearGrass(c[0], c[1], c[2]));
+  else if (kind !== 'fence') clearGrass(x, z, built.r * (kind === 'tree' || kind === 'flowers' ? 0.5 : 0.95));
+  const dur = opts.animate === false ? 0 : animateParts(built.parts, opts.delay || 0, built.fast);
+  if (opts.animate !== false && !built.fast) tween(0.01, dur - CONFIG.popTime * 0.6, () => { }, () => dust(x, y0, z, Math.max(1, built.r * 0.8)));
+  return { rec, dur, moved };
+}
+
+function removeObject(id, animate = true) {
+  const rec = OBJ.get(id); if (!rec) return false;
+  OBJ.delete(id); if (SEL.id === id) clearSelection();
+  const g = rec.group;
+  if (animate) {
+    dust(rec.x, rec.y0, rec.z, Math.max(1, rec.r * 0.7)); sfxPoof();
+    const s0 = g.scale.clone(); tween(0.3, 0, k => { const e = Math.max(1e-4, 1 - k * k); g.scale.set(s0.x * e, s0.y * e, s0.z * e); }, () => root.remove(g));
+  } else root.remove(g);
+  return true;
+}
+function moveObject(id, p) {
+  const rec = OBJ.get(id); if (!rec) return false;
+  if (FIXED.has(rec.kind)) return editObject(id, p);
+  let x = clamp(num(p.x, rec.x), -60, 60), z = clamp(num(p.z, rec.z), -60, 60); const rot = num(p.rot, rec.rot);
+  if (!(rec.kind === 'shape' && rec.params.free)) { const f = findFree(x, z, rec.r, id); x = f[0]; z = f[1]; }
+  const y0 = groundFor(x, z, rec.r, rec.kind), g = rec.group, a = g.position.clone(), r0 = g.rotation.y;
+  tween(0.6, 0, k => { const e = smooth(0, 1, k); g.position.set(a.x + (x - a.x) * e, a.y + (y0 - a.y) * e + Math.sin(e * Math.PI) * 1.2, a.z + (z - a.z) * e); g.rotation.y = r0 + (rot * DEG - r0) * e; });
+  Object.assign(rec, { x, z, rot, y0 }); Object.assign(rec.params, { x, z, rot }); clearGrass(x, z, rec.r * 0.9);
+  return true;
+}
+function editObject(id, p) {
+  const rec = OBJ.get(id); if (!rec) return null;
+  const merged = { ...rec.params, ...p }; delete merged.op; delete merged.id;
+  if (FIXED.has(rec.kind) && (p.x != null || p.z != null) && rec.kind === 'flowers') { /* 位置ごと作り直す */ }
+  removeObject(id, false);
+  return makeObject(rec.kind, merged, { id, name: merged.name || rec.name, initial: rec.initial });
+}
+
+// ---- 土煙 ----
+const dustMat = noOutline(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false }));
+function dust(x, y, z, r) {
+  for (let i = 0; i < 9; i++) {
+    const a = i / 9 * 6.28 + rand(), m = new THREE.Mesh(PRIM.sphere, dustMat.clone()), s = 0.5 + rand() * 0.6;
+    const sx = x + Math.cos(a) * r * 0.7, sz = z + Math.sin(a) * r * 0.7; m.position.set(sx, y + 0.3, sz); scene.add(m);
+    tween(0.75, 0, k => { m.position.set(sx + Math.cos(a) * k * 1.6, y + 0.3 + k * 0.6, sz + Math.sin(a) * k * 1.6); m.scale.setScalar(s * (0.6 + k)); m.material.opacity = 0.9 * (1 - k); }, () => { scene.remove(m); m.material.dispose(); });
+  }
+}
+
+// ---- 選択・タップ地点 ----
+const SEL = { id: null, point: null };
+const ring = new THREE.Mesh(new THREE.RingGeometry(0.78, 1, 48).rotateX(-Math.PI / 2), noOutline(new THREE.MeshBasicMaterial({ color: '#ff6b57', transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide })));
+ring.visible = false; ring.renderOrder = 3; scene.add(ring);
+function selectObject(id) {
+  const rec = OBJ.get(id); if (!rec) return;
+  SEL.id = id; SEL.point = null; ring.visible = true; ring.position.set(rec.x, rec.y0 + 0.12, rec.z); ring.userData.base = rec.r + 0.4;
+  const g = rec.group, s0 = g.scale.clone(); tween(0.35, 0, k => { const e = 1 + Math.sin(k * Math.PI) * 0.08; g.scale.set(s0.x * e, s0.y * e, s0.z * e); }, () => g.scale.copy(s0));
+  onSelectionChange();
+}
+function markPoint(x, z) { SEL.id = null; SEL.point = { x, z }; ring.visible = true; ring.position.set(x, baseY(x, z) + 0.1, z); ring.userData.base = 0.9; onSelectionChange(); }
+function clearSelection() { SEL.id = null; SEL.point = null; ring.visible = false; onSelectionChange(); }
+const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pick(cx, cy) {
+  const b = canvas.getBoundingClientRect(); ndc.set((cx - b.left) / b.width * 2 - 1, -(cy - b.top) / b.height * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  for (const h of raycaster.intersectObjects([root, terrain, pond, sea], true)) {
+    const id = h.object.userData.oid; if (id && OBJ.has(id)) return { id };
+    if (h.object.userData.ground) return { point: { x: h.point.x, z: h.point.z } };
+  }
+  return null;
+}
+
+// カメラを物の方へ向ける
+function lookToward(x, z) {
+  if (CONFIG.focusTime <= 0) return;
+  const from = controls.target.clone(), to = new THREE.Vector3(x, baseY(x, z) + 0.7, z), off = camera.position.clone().sub(from);
+  tween(CONFIG.focusTime, 0, k => { const e = smooth(0, 1, k); controls.target.lerpVectors(from, to, e); camera.position.copy(controls.target).add(off); });
+}
+function autoLook(rec) {
+  const v = new THREE.Vector3(rec.x, rec.y0 + Math.min(rec.h, 6) / 2, rec.z).project(camera);
+  if (v.z > 1 || Math.abs(v.x) > 0.8 || Math.abs(v.y) > 0.8) lookToward(rec.x, rec.z);
+}
+
+// ---- 保存・復元 ----
+function snapshot() { return { time: TOD.name, objs: [...OBJ.values()].map(r => ({ id: r.id, kind: r.kind, name: r.name, params: r.params, initial: r.initial })) }; }
+function restore(s) {
+  for (const id of [...OBJ.keys()]) removeObject(id, false);
+  restoreGrass(); clearSelection();
+  for (const o of s.objs || []) if (BUILDERS[o.kind]) makeObject(o.kind, o.params, { id: o.id, name: o.name, initial: o.initial, animate: false, noPlace: true });
+  setTime(s.time || 'day', true);
+}
+function saveWorld() { try { localStorage.setItem('kotonoha.world', JSON.stringify(snapshot())); } catch (e) { } }
+function loadWorld() { try { const s = JSON.parse(localStorage.getItem('kotonoha.world') || 'null'); if (s && Array.isArray(s.objs)) { restore(s); return true; } } catch (e) { } return false; }
+function initialDecor() {
+  const keep = rngSeed; rngSeed = 777; let n = 0, t = 0;
+  while (n < 28 && t++ < 3000) {
+    const a = rand() * 6.28, r = 18 + rand() * 19, x = Math.cos(a) * r, z = Math.sin(a) * r, h = H(x, z);
+    if (h < 0.6 || inPond(x, z, 2) || !isFree(x, z, 1.5)) continue;
+    const kind = h > 2.2 || rand() < 0.25 ? 'pine' : (rand() < 0.18 ? 'sakura' : 'round');
+    makeObject('tree', { kind, h: +(0.8 + rand() * 0.5).toFixed(2), x, z, seed: Math.floor(rand() * 1e9) }, { initial: true, animate: false, noPlace: true }); n++;
+  }
+  for (let i = 0, m = 0; i < 400 && m < 7; i++) {
+    const a = rand() * 6.28, r = 16 + rand() * 20, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (H(x, z) < 0.5 || inPond(x, z, 1) || !isFree(x, z, 1.4)) continue;
+    makeObject('rock', { s: +(0.6 + rand() * 0.9).toFixed(2), x, z, seed: Math.floor(rand() * 1e9) }, { initial: true, animate: false, noPlace: true }); m++;
+  }
+  rngSeed = keep; setTime('day', true);
+}
+
+// ---- 1つの命令を実行（Claudeの返答1行ぶん） ----
+async function execOp(op, ctx) {
+  const o = String(op.op || '').toLowerCase();
+  if (KINDS.includes(o)) {
+    if (OBJ.size >= 450) { ctx.notes.add('物が多すぎるため、これ以上は建てられません'); return; }
+    const { rec, dur, moved } = makeObject(o, op, {});
+    ctx.built.push(rec.id); if (moved) ctx.moved++; autoLook(rec);
+    await wait(Math.max(0.05, dur * 0.75 + CONFIG.objectGap));
+  } else if (o === 'edit') {
+    const r = op.id && OBJ.has(op.id) ? editObject(op.id, op) : null;
+    if (!r) ctx.missing.push(op.id); else { ctx.built.push(op.id); await wait(r.dur * 0.75 + CONFIG.objectGap); }
+  } else if (o === 'move') {
+    if (!moveObject(op.id, op)) ctx.missing.push(op.id); else await wait(0.65);
+  } else if (o === 'remove') {
+    const ids = Array.isArray(op.ids) ? op.ids : [op.id];
+    for (const id of ids) { if (!removeObject(String(id))) ctx.missing.push(id); else await wait(0.08); }
+  } else if (o === 'clear') {
+    for (const r of [...OBJ.values()]) if (op.all === true || !r.initial) removeObject(r.id);
+    await wait(0.4);
+  } else if (o === 'time') {
+    if (!setTime(String(op.t || op.time || ''))) ctx.unknown++;
+  } else if (o === 'look') {
+    const r = op.id && OBJ.get(op.id); lookToward(r ? r.x : num(op.x, controls.target.x), r ? r.z : num(op.z, controls.target.z));
+  } else if (o !== 'say') ctx.unknown++;
+}
+
+// Claudeに渡す一覧
+function sceneList() {
+  const out = [];
+  for (const r of OBJ.values()) {
+    const P = r.params, f = v => (+v).toFixed(1); let extra = '';
+    if (r.kind === 'house') extra = `w${f(num(P.w, 6))} d${f(num(P.d, 5))} floors${num(P.floors, 1)} ${P.roofType || 'gable'} wall${col(P.wall, '#f4e3c3')} roof${col(P.roof, '#d9534f')} rot${Math.round(r.rot)}`;
+    else if (r.kind === 'tree') extra = `${P.kind || 'round'} h${f(num(P.h, 1))}`;
+    else if (r.kind === 'fence') extra = `from(${f(P.x1)},${f(P.z1)}) to(${f(P.x2)},${f(P.z2)})`;
+    else if (r.kind === 'path') extra = `points ${JSON.stringify(P.points.map(q => q.map(v => Math.round(v * 10) / 10)))}`;
+    else if (r.kind === 'shape') extra = `height${f(r.h)} rot${Math.round(r.rot)}${P.free ? ' free' : ''}`;
+    out.push(`${r.id} ${r.kind} "${r.name}" at(${f(r.x)},${f(r.z)}) r${f(r.r)} ${extra}`.trim());
+  }
+  return out.join('\n') || '(none)';
+}
+
+// ==== ai.js : 指示文の組み立て・2つの接続（利用枠 / API）・ストリーム解析・料金 ====
+// 価格：USD / 100万トークン（2026年12月時点、10万トークン以下のプロンプト）
+const PRICES = {
+  haiku: { label: 'Haiku 5.5', id: 'claude-haiku-5-5', in: 0.10, out: 0.50 },
+  sonnet: { label: 'Sonnet 5.5', id: 'claude-sonnet-5-5', in: 2, out: 10 },
+  opus: { label: 'Opus 5.5', id: 'claude-opus-5-5', in: 4, out: 20 },
+};
+const TIER_MODEL = { quick: 'haiku', default: 'sonnet', complex: 'opus' };
+const AI = {
+  inArtifact: !!(window.claude && window.claude.use), sample: null, mode: 'api', tier: 'default', apiModel: 'sonnet',
+  key: '', saveKey: false, history: [], busy: false, ctl: null, total: { n: 0, in: 0, out: 0, usd: 0, exact: true }, undo: [],
+};
+try {
+  const s = JSON.parse(localStorage.getItem('kotonoha.ai') || '{}');
+  if (TIER_MODEL[s.tier]) AI.tier = s.tier; if (PRICES[s.apiModel]) AI.apiModel = s.apiModel;
+  const k = localStorage.getItem('kotonoha.key'); if (k) { AI.key = k; AI.saveKey = true; }
+} catch (e) { }
+function saveAI() {
+  try {
+    localStorage.setItem('kotonoha.ai', JSON.stringify({ tier: AI.tier, apiModel: AI.apiModel }));
+    if (AI.saveKey && AI.key) localStorage.setItem('kotonoha.key', AI.key); else localStorage.removeItem('kotonoha.key');
+  } catch (e) { }
+}
+AI.ready = (async () => {
+  if (AI.inArtifact) { try { AI.sample = await window.claude.use('sample'); } catch (e) { AI.sample = null; } }
+  AI.mode = AI.sample ? 'sample' : 'api';
+})();
+
+const RULES = `You are the builder AI inside "Kotonoha Island", a cute toon-style 3D island game. The player types instructions (usually Japanese). Answer ONLY with JSON Lines: one JSON object per line, no code fences, no other text.
+
+LINE 1 must be {"op":"say","text":"..."}: a short friendly reply in the player's language (max ~60 chars) saying what you will do.
+Then one line per action. The game executes each line the moment it arrives, in order, so put the most important thing first.
+
+WORLD (meters; x = east, z = south, y = up; island centre (0,0))
+- Flat open meadow within ~15 m of the centre: best for buildings. Grassy hills beyond, coast 36-42 m from the centre, sea outside.
+- Pond: centre (15,-11), radius 5.5 (water).
+- The game puts things on the ground (or water) by itself and nudges anything that would overlap, sit in the pond or fall into the sea, so give only x and z.
+- Leave 1-2 m between buildings. Typical sizes: house 6x5, tree 1-2 m wide, lamp 0.5 m.
+
+ACTIONS (only "op" is required; colors are "#rrggbb"; give every object a short Japanese "name")
+{"op":"house","name":"赤い屋根の家","x":0,"z":0,"rot":0,"w":6,"d":5,"floors":2,"wall":"#f4e3c3","roof":"#d9534f","roofType":"gable","door":"#8a5a3b","trim":"#c9b28f","chimney":true,"windows":true}
+  roofType gable|hip|flat. floors 1-4, w/d 3-14. The door is on the local +z side; rot (degrees around the vertical axis) turns the house. Use face_viewer_rot from STATE to make the door face the player.
+{"op":"tree","name":"...","x":0,"z":0,"kind":"round","h":1,"color":"#4fae4a"}   kind round|pine|sakura|autumn|palm|bush, h = size 0.5-2.5
+{"op":"rock","x":0,"z":0,"s":1,"color":"#9aa0a8"}   s = size 0.3-4
+{"op":"lamp","x":0,"z":0,"color":"#ffd36b"}   street lamp that glows at night
+{"op":"flowers","x":0,"z":0,"r":2,"n":20,"colors":["#ffe066","#ff8fb1"]}   flower bed of radius r
+{"op":"fence","x1":0,"z1":0,"x2":6,"z2":0,"color":"#c98d5a"}   straight fence; chain several for an enclosure
+{"op":"path","points":[[0,3],[5,3],[9,-2]],"w":1.4,"color":"#d8b878"}   stepping-stone path through the points
+{"op":"shape","name":"風車","x":0,"z":0,"rot":0,"free":false,"parts":[ ... ]}
+  For ANYTHING else (windmill, well, castle, bridge, boat, statue, tower, tent, car, playground, fountain...) compose primitives:
+  part  = {"shape":"box|cylinder|cone|sphere|hemisphere|pyramid|torus|wedge","p":[x,y,z],"s":[sx,sy,sz],"r":[rx,ry,rz],"c":"#rrggbb","glow":false}
+          p = centre relative to the object's ground point (y = 0 is the ground, so a 2 m tall box sits on the ground at y = 1).
+          s = full size in meters (cylinder/cone/sphere: [diameter, height, diameter]); r = rotation in degrees.
+          hemisphere = dome with its flat base at the bottom; torus = upright ring (r [90,0,0] lays it flat); wedge = ramp.
+          "glow":true for windows, lanterns, fire, crystals (they glow brighter at night).
+  group = {"shape":"group","p":[x,y,z],"r":[rx,ry,rz],"spin":[0,0,1.5],"parts":[ ... ]}
+          children are relative to the group; "spin" turns the group continuously (radians/sec around its local x,y,z): windmill blades, flags, carousels, water wheels.
+  Use 8-60 parts, chunky toon proportions and a pleasing palette; make it clearly recognisable from any angle.
+  "free":true lets a shape sit on water or overlap other things on purpose (a boat on the pond, a bridge, a sign in front of a house); on water it floats at the surface.
+{"op":"edit","id":"house1", ...fields}   rebuild an existing object with changed fields (size, colors, floors, parts, name...)
+{"op":"move","id":"tree3","x":0,"z":0,"rot":0}
+{"op":"remove","id":"house1"}  or  {"op":"remove","ids":["tree1","tree2"]}
+{"op":"clear"}   remove everything the player built ("all":true also removes the original trees and rocks)
+{"op":"time","t":"night"}   morning|day|evening|night
+{"op":"look","x":0,"z":0}   turn the camera toward a spot (or "id")
+
+DIRECTIONS
+- STATE gives focus (the point in the middle of the screen), forward (horizontal direction the player looks) and right.
+  "目の前/ここ" = the tapped point or selected object if given, else focus. "奥" = + forward, "手前" = - forward, "右" = + right, "左" = - right.
+- "これ/それ/さっきの/この家" = the selected object if any, else the most recently built matching object.
+
+STYLE
+- Be generous and charming: pick lovely colours; "a village" can be 3-6 houses with paths, lamps and flowers. At most 15 new objects per instruction unless asked for more.
+- If something is impossible or unclear, answer with only the say line, explaining briefly and suggesting an alternative.`;
+
+function buildState(instruction) {
+  const v = viewInfo(), f = n => (+n).toFixed(1);
+  let sel = 'selection: none';
+  if (SEL.id && OBJ.has(SEL.id)) { const r = OBJ.get(SEL.id); sel = `selected object: ${r.id} "${r.name}" at(${f(r.x)},${f(r.z)})`; }
+  else if (SEL.point) sel = `tapped point: (${f(SEL.point.x)},${f(SEL.point.z)})`;
+  return `STATE
+time: ${TOD.name}
+focus: (${f(v.focus.x)},${f(v.focus.z)})  forward: (${v.fx.toFixed(2)},${v.fz.toFixed(2)})  right: (${v.rx.toFixed(2)},${v.rz.toFixed(2)})  face_viewer_rot: ${v.faceRot}
+${sel}
+objects (id kind name position footprint-radius details):
+${sceneList()}
+
+INSTRUCTION: ${instruction}`;
+}
+function histTurns() { const t = []; for (const h of AI.history.slice(-3)) t.push({ role: 'user', content: 'INSTRUCTION: ' + h.u }, { role: 'assistant', content: h.a }); return t; }
+function estTokens(s) { let a = 0, n = 0; for (const ch of s) { if (ch.charCodeAt(0) < 128) a++; else n++; } return Math.round(a / 3.8 + n * 1.05); }
+function costOf(model, tin, tout) { const p = PRICES[model]; return tin * p.in / 1e6 + tout * p.out / 1e6; }
+
+// 1行ずつJSONを取り出す
+function lineFeeder(onObj, onBad) {
+  let buf = '';
+  const handle = line => {
+    let t = line.trim(); if (!t || t.startsWith('```')) return;
+    t = t.replace(/,\s*$/, ''); if (t[0] !== '{') { onBad(t); return; }
+    try { const o = JSON.parse(t); if (o && typeof o === 'object' && o.op) onObj(o); else onBad(t); } catch (e) { onBad(t); }
+  };
+  return { push(d) { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { handle(buf.slice(0, i)); buf = buf.slice(i + 1); } }, end() { if (buf.trim()) handle(buf); buf = ''; } };
+}
+// 行に分かれていない返事から {..} を拾う（予備）
+function extractObjects(text) {
+  const out = []; let depth = 0, start = -1, inStr = false, esc = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true; else if (c === '{') { if (depth === 0) start = i; depth++; }
+    else if (c === '}' && depth > 0) { depth--; if (depth === 0) { try { const o = JSON.parse(text.slice(start, i + 1)); if (o && o.op) out.push(o); } catch (e) { } } }
+  }
+  return out;
+}
+
+// API：ブラウザから直接、ストリームで受け取る
+async function callAPI(body, signal, onDelta) {
+  let r;
+  try {
+    r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', signal, body: JSON.stringify(body),
+      headers: { 'x-api-key': AI.key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json', 'anthropic-dangerous-direct-browser-access': 'true' },
+    });
+  } catch (e) { if (e && e.name === 'AbortError') throw { code: 'cancelled' }; throw { code: 'network' }; }
+  if (!r.ok) { let j = null; try { j = await r.json(); } catch (e) { } throw { code: 'http', status: r.status, type: j && j.error && j.error.type, message: (j && j.error && j.error.message) || r.statusText }; }
+  const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '', usage = { in: 0, out: 0 }, stop = '';
+  try {
+    for (; ;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true }); let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+        if (ev.type === 'message_start') { const u = ev.message && ev.message.usage || {}; usage.in = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0); usage.out = u.output_tokens || 0; }
+        else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') onDelta(ev.delta.text);
+        else if (ev.type === 'message_delta') { if (ev.usage && ev.usage.output_tokens != null) usage.out = ev.usage.output_tokens; if (ev.delta && ev.delta.stop_reason) stop = ev.delta.stop_reason; }
+        else if (ev.type === 'error') throw { code: 'http', status: 0, type: ev.error && ev.error.type, message: ev.error && ev.error.message };
+      }
+    }
+  } catch (e) { if (e && e.name === 'AbortError') throw { code: 'cancelled' }; throw e; }
+  return { usage, stop };
+}
+
+function errorText(e) {
+  const c = e && e.code;
+  if (c === 'cancelled') return '止めました。届いた分だけ組み立てています';
+  if (c === 'no_sample') return 'この場所ではClaudeの利用枠を使えません。「接続」でAPIキーを入れてください';
+  if (c === 'no_key') return 'APIキーが入っていません。「接続」から入れてください';
+  if (c === 'network') return AI.inArtifact ? 'アーティファクトの中からはAPIに通信できません' : 'APIに通信できませんでした。ネット接続を確認してください';
+  if (c === 'http') {
+    const m = String(e.message || '');
+    if (e.status === 401) return 'APIキーが正しくないようです。「接続」で確認してください';
+    if (/credit balance/i.test(m)) return 'APIクレジットが足りません。Claudeの設定でAPIクレジットを受け取り、Consoleの組織と連携できているか確認してください';
+    if (e.status === 403) return 'このAPIキーでは使えません（権限がありません）';
+    if (e.status === 404) return '選んだモデルが見つかりません。「接続」で別のモデルを選んでください';
+    if (e.status === 429) return '送る回数が多すぎます。少し待ってからもう一度';
+    if (e.status === 529 || e.type === 'overloaded_error') return 'APIが混み合っています。少し待ってからもう一度';
+    return 'APIのエラー：' + m.slice(0, 160);
+  }
+  if (c === 'not_granted') return 'Claudeの利用が許可されませんでした';
+  if (c === 'rate_limited') return e.reason === 'usage_limit' ? 'Claudeの利用枠の上限に達しました。時間をおいてください' : '送る回数が多すぎます。少し待ってからもう一度';
+  if (c === 'session_expired') return 'Claudeに再ログインしてください';
+  if (c === 'refused') return 'この指示には答えられませんでした。言い方を変えてみてください';
+  if (c === 'sampling_disabled' || c === 'capability_disabled' || c === 'not_declared') return 'このページではClaudeを呼べない設定になっています';
+  return '通信に失敗しました。もう一度送ってください';
+}
+
+// 指示を1つ送り、返事を1行ずつ組み立てる
+async function ask(instruction, ui) {
+  await AI.ready;
+  const ctx = { built: [], moved: 0, missing: [], unknown: 0, notes: new Set(), bad: 0, ops: 0 };
+  let raw = '', say = '', queue = Promise.resolve();
+  const onObj = o => {
+    ctx.ops++;
+    if (String(o.op).toLowerCase() === 'say') { say += (say ? '\n' : '') + String(o.text || '').slice(0, 400); ui.say(say); return; }
+    ui.stage(3, ctx.ops);
+    queue = queue.then(() => execOp(o, ctx)).catch(e => ctx.notes.add('組み立てでエラーが出た行があります'));
+  };
+  const feeder = lineFeeder(onObj, () => ctx.bad++);
+  const state = buildState(instruction), t0 = performance.now(), ctl = AI.ctl = new AbortController();
+  let usage, model, exact, sent, err = null, truncated = false;
+  AI.undo.push(snapshot()); if (AI.undo.length > 20) AI.undo.shift();
+  ui.stage(1);
+  try {
+    if (AI.mode === 'sample') {
+      if (!AI.sample) throw { code: 'no_sample' };
+      sent = [{ role: 'user', content: RULES }, ...histTurns(), { role: 'user', content: state }];
+      ui.sent(JSON.stringify({ modelTier: AI.tier, input: sent }, null, 2)); ui.stage(2);
+      const res = await AI.sample(sent, { modelTier: AI.tier, cache: false, signal: ctl.signal, onText: ({ delta }) => { raw += delta; ui.raw(raw); feeder.push(delta); } });
+      truncated = !!res.truncated;
+      model = TIER_MODEL[res.modelTierApplied] || TIER_MODEL[AI.tier];
+      usage = { in: estTokens(JSON.stringify(sent)), out: estTokens(raw) }; exact = false;
+    } else {
+      if (!AI.key) throw { code: 'no_key' };
+      model = AI.apiModel;
+      const body = { model: PRICES[model].id, max_tokens: 8000, stream: true, system: RULES, messages: [...histTurns(), { role: 'user', content: state }] };
+      ui.sent(JSON.stringify(body, null, 2)); ui.stage(2);
+      const r = await callAPI(body, ctl.signal, d => { raw += d; ui.raw(raw); feeder.push(d); });
+      usage = r.usage; exact = true; truncated = r.stop === 'max_tokens';
+    }
+  } catch (e) { err = e; if (e && e.text && !raw) { raw = e.text; } }
+  feeder.end();
+  if (!ctx.ops && raw) for (const o of extractObjects(raw)) onObj(o);
+  if (truncated) ctx.notes.add('返事が長すぎて途中で切れました');
+  ui.stage(4);
+  await queue;
+  const secs = (performance.now() - t0) / 1000;
+  if (!ctx.ops) AI.undo.pop();
+  if (!err && raw.trim()) { AI.history.push({ u: instruction, a: raw.trim() }); if (AI.history.length > 6) AI.history.shift(); }
+  if (!usage && raw) { usage = { in: estTokens(JSON.stringify(sent || '')), out: estTokens(raw) }; exact = false; model = model || TIER_MODEL[AI.tier]; }
+  let stats = null;
+  if (usage) {
+    const usd = costOf(model, usage.in, usage.out);
+    AI.total.n++; AI.total.in += usage.in; AI.total.out += usage.out; AI.total.usd += usd; if (!exact) AI.total.exact = false;
+    stats = { model, in: usage.in, out: usage.out, usd, exact, secs, mode: AI.mode };
+  }
+  saveWorld();
+  return { err, ctx, stats, raw };
+}
+
+// ==== ui.js : 画面（チャット・仕組み・調整・接続パネル） ====
+const $ = id => document.getElementById(id);
+const fmtN = n => Math.round(n).toLocaleString('ja-JP');
+const fmtUSD = v => v >= 0.1 ? '$' + v.toFixed(2) : '$' + v.toFixed(4);
+const HOW = { sent: '', raw: '', last: null };
+const EXAMPLES = ['目の前に赤い屋根の家を建てて', '池のほとりに風車を建てて', '家から池まで小道と街灯をつくって', '夜にして', '丘の上に小さなお城を建てて', '池にボートを浮かべて'];
+
+function addMsg(kind, text) {
+  const d = document.createElement('div'); d.className = 'msg ' + kind; d.textContent = text;
+  $('log').append(d); while ($('log').children.length > 7) $('log').firstElementChild.remove(); $('log').scrollTop = $('log').scrollHeight; return d;
+}
+function openPanel(id) {
+  for (const p of ['pHow', 'pTune', 'pConn']) $(p).hidden = p !== id || !$(p).hidden;
+  if (id === 'pHow') renderHow(); if (id === 'pConn') renderConn();
+}
+function setStage(n, lines) {
+  const st = $('status'); st.hidden = !n;
+  st.querySelectorAll('li').forEach((li, i) => { li.className = i + 1 < n ? 'done' : (i + 1 === n ? 'now' : ''); });
+  if (n === 3) $('stLines').textContent = lines ? `（${lines}行）` : '';
+  if (!$('pHow').hidden) $('howFlow').querySelectorAll('li').forEach((li, i) => li.className = i + 1 < n ? 'done' : (i + 1 === n ? 'now' : ''));
+}
+function modeLabel() { return AI.mode === 'sample' ? 'Claudeの利用枠' : 'API（' + PRICES[AI.apiModel].label + '）'; }
+function renderBadge() { $('mode').textContent = '接続：' + modeLabel(); }
+
+// ---- 送信 ----
+async function send(text) {
+  text = String(text || '').trim(); if (!text || AI.busy) return;
+  audioInit(); sfxSend();
+  AI.busy = true; $('send').textContent = '止める'; $('q').value = '';
+  addMsg('me', text); const bubble = addMsg('ai', '考えています…'); bubble.classList.add('wait');
+  const res = await ask(text, {
+    stage: setStage,
+    say: t => { bubble.textContent = t; bubble.classList.remove('wait'); },
+    sent: s => { HOW.sent = s; HOW.raw = ''; renderHow(); },
+    raw: r => { HOW.raw = r; if (!$('pHow').hidden) $('howRaw').textContent = r; },
+  });
+  const { err, ctx, stats } = res;
+  if (bubble.classList.contains('wait')) { if (ctx.ops) { bubble.textContent = 'できました！'; bubble.classList.remove('wait'); } else bubble.remove(); }
+  if (err) addMsg('note', errorText(err));
+  else if (!ctx.ops) addMsg('note', '返事から設計図を読み取れませんでした。言い方を変えてもう一度どうぞ');
+  if (ctx.moved) addMsg('note', '重なりそうな物は、近くの空いた場所にずらしました');
+  if (ctx.missing.length) addMsg('note', '見つからない物がありました：' + ctx.missing.join(', '));
+  if (ctx.bad) addMsg('note', `読めなかった行が${ctx.bad}行ありました`);
+  for (const n of ctx.notes) addMsg('note', n);
+  if (stats && bubble.isConnected) {
+    const b = document.createElement('button'); b.className = 'meta';
+    b.textContent = `${PRICES[stats.model].label} · 入力${fmtN(stats.in)}／出力${fmtN(stats.out)}トークン · ${fmtUSD(stats.usd)}${stats.exact ? '' : '（API換算の目安）'} · ${stats.secs.toFixed(1)}秒`;
+    b.onclick = () => openPanel('pHow'); bubble.append(b);
+  }
+  HOW.last = stats; renderHow();
+  if (ctx.ops) sfxDone();
+  setStage(0); AI.busy = false; $('send').textContent = '送る'; $('log').scrollTop = $('log').scrollHeight;
+}
+
+// ---- 仕組みパネル ----
+function renderHow() {
+  if ($('pHow').hidden) return;
+  $('howMode').textContent = modeLabel();
+  $('howSent').textContent = HOW.sent || 'まだ送っていません';
+  $('howRaw').textContent = HOW.raw || 'まだ返事はありません';
+  const s = HOW.last, t = AI.total;
+  $('howLast').innerHTML = '';
+  const rows = s ? [
+    ['モデル', PRICES[s.model].label + (s.mode === 'sample' ? '相当' : '')],
+    ['入力（送った量）', fmtN(s.in) + ' トークン'], ['出力（書いた量）', fmtN(s.out) + ' トークン'],
+    ['この指示の料金', fmtUSD(s.usd) + (s.exact ? '（実測）' : '（API換算の目安）')],
+    ['$100で', '約' + fmtN(100 / Math.max(s.usd, 1e-9)) + '回分'], ['かかった時間', s.secs.toFixed(1) + '秒'],
+  ] : [['まだ指示がありません', '']];
+  if (t.n) rows.push(['この画面での合計', `${t.n}回 · ${fmtN(t.in + t.out)}トークン · ${fmtUSD(t.usd)}${t.exact ? '' : '（目安）'}`]);
+  for (const [k, v] of rows) { const tr = document.createElement('tr'), a = document.createElement('th'), b = document.createElement('td'); a.textContent = k; b.textContent = v; tr.append(a, b); $('howLast').append(tr); }
+}
+function copyText(id, btn) {
+  const t = $(id).textContent;
+  navigator.clipboard.writeText(t).then(() => { btn.textContent = 'コピーしました'; setTimeout(() => btn.textContent = 'コピー', 1500); }).catch(() => { btn.textContent = 'コピーできません'; });
+}
+
+// ---- 調整パネル（CONFIG_DEFSから自動生成） ----
+function applyConfig(key) {
+  if (key === 'outline') setOutline(CONFIG.outline);
+  if (key === 'wind') windU.uWind.value = CONFIG.wind;
+  if (key === 'pixelRatio') resize();
+  if (key === 'sfx') setVolume();
+  controls.rotateSpeed = CONFIG.rotateSpeed; controls.zoomSpeed = CONFIG.zoomSpeed; controls.dampingFactor = CONFIG.damping;
+}
+function buildTune() {
+  const box = $('tuneRows'); box.innerHTML = ''; let g = '';
+  for (const d of CONFIG_DEFS) {
+    if (d.group !== g) { g = d.group; const h = document.createElement('h3'); h.textContent = g; box.append(h); }
+    const row = document.createElement('label'); row.className = 'row';
+    const top = document.createElement('span'); top.className = 'rl';
+    const name = document.createElement('span'); name.textContent = d.label;
+    const val = document.createElement('b'); const show = () => val.textContent = (d.step < 0.01 ? CONFIG[d.key].toFixed(4) : (+CONFIG[d.key].toFixed(2))) + (d.unit || '');
+    top.append(name, val);
+    const r = document.createElement('input'); r.type = 'range'; r.min = d.min; r.max = d.max; r.step = d.step; r.value = CONFIG[d.key]; r.id = 'cf-' + d.key;
+    r.oninput = () => { CONFIG[d.key] = +r.value; show(); applyConfig(d.key); saveConfig(); };
+    show(); row.append(top, r); box.append(row);
+  }
+}
+
+// ---- 接続パネル ----
+function renderConn() {
+  const s = $('mSample'), a = $('mApi');
+  s.checked = AI.mode === 'sample'; a.checked = AI.mode === 'api';
+  s.disabled = !AI.sample; a.disabled = AI.inArtifact;
+  $('noteSample').textContent = AI.sample ? '遊んでいる人のClaudeの利用枠を使います。APIキーは要りません。' : 'アーティファクトの中で開いたときだけ使えます。';
+  $('noteApi').textContent = AI.inArtifact ? 'アーティファクトの中からは外部に通信できないため、ここでは使えません。GitHub Pagesなどに置いたページで使えます。' : 'あなたのAPIクレジットを使います。料金は返事の実測値で表示します。';
+  $('apiBox').hidden = AI.mode !== 'api'; $('tierBox').hidden = AI.mode !== 'sample';
+  $('tier').value = AI.tier; $('model').value = AI.apiModel;
+  $('saveKey').checked = AI.saveKey;
+  $('keyState').textContent = AI.key ? `入力済み（…${AI.key.slice(-4)}）` + (AI.saveKey ? '・この端末に保存中' : '・閉じると消えます') : 'まだ入っていません';
+  renderBadge();
+}
+function wireConn() {
+  $('mSample').onchange = () => { AI.mode = 'sample'; renderConn(); };
+  $('mApi').onchange = () => { AI.mode = 'api'; renderConn(); };
+  $('tier').onchange = e => { AI.tier = e.target.value; saveAI(); };
+  $('model').onchange = e => { AI.apiModel = e.target.value; saveAI(); renderBadge(); };
+  $('keyForm').onsubmit = e => {
+    e.preventDefault(); const k = $('key').value.trim(); if (!k) return;
+    if (!/^sk-ant-/.test(k)) { $('keyState').textContent = 'APIキーは「sk-ant-」で始まります'; return; }
+    AI.key = k; AI.saveKey = $('saveKey').checked; saveAI(); $('key').value = ''; renderConn();
+  };
+  $('saveKey').onchange = () => { AI.saveKey = $('saveKey').checked; saveAI(); renderConn(); };
+  $('forget').onclick = () => { AI.key = ''; AI.saveKey = false; saveAI(); renderConn(); };
+}
+
+// ---- 選択の表示 ----
+function onSelectionChange() {
+  const p = $('sel');
+  if (SEL.id && OBJ.has(SEL.id)) { const r = OBJ.get(SEL.id); $('selText').textContent = `選んだ物：${r.name}（${r.id}）`; p.hidden = false; $('q').placeholder = 'これをどうする？'; }
+  else if (SEL.point) { $('selText').textContent = '選んだ場所に建てます'; p.hidden = false; $('q').placeholder = 'ここに何を建てる？'; }
+  else { p.hidden = true; $('q').placeholder = 'つくりたい物を書いてね'; }
+}
+
+function wireUI() {
+  $('f').onsubmit = e => { e.preventDefault(); if (AI.busy) { AI.ctl && AI.ctl.abort(); return; } send($('q').value); };
+  for (const t of EXAMPLES) { const c = document.createElement('button'); c.type = 'button'; c.className = 'chip'; c.textContent = t; c.onclick = () => send(t); $('chips').append(c); }
+  $('bHow').onclick = () => openPanel('pHow'); $('bTune').onclick = () => openPanel('pTune'); $('bConn').onclick = () => openPanel('pConn');
+  document.querySelectorAll('.close').forEach(b => b.onclick = () => b.closest('.panel').hidden = true);
+  $('cpSent').onclick = e => copyText('howSent', e.target); $('cpRaw').onclick = e => copyText('howRaw', e.target);
+  $('selX').onclick = clearSelection;
+  $('bUndo').onclick = () => {
+    if (AI.busy) return; const s = AI.undo.pop();
+    if (!s) { addMsg('note', 'これ以上は戻せません'); return; }
+    restore(s); AI.history.pop(); saveWorld(); addMsg('note', '1つ前に戻しました');
+  };
+  $('tuneReset').onclick = () => { resetConfig(); buildTune(); for (const d of CONFIG_DEFS) applyConfig(d.key); };
+  $('worldReset').onclick = e => {
+    const b = e.target; if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'もう一度押すとリセット'; setTimeout(() => { b.dataset.sure = ''; b.textContent = '島を最初の状態に戻す'; }, 3000); return; }
+    b.dataset.sure = ''; b.textContent = '島を最初の状態に戻す';
+    for (const id of [...OBJ.keys()]) removeObject(id, false); restoreGrass(); initialDecor(); AI.undo = []; AI.history = []; saveWorld(); addMsg('note', '島を最初の状態に戻しました');
+  };
+  let down = null;
+  canvas.addEventListener('pointerdown', e => { down = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
+  canvas.addEventListener('pointermove', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) down = null; });
+  canvas.addEventListener('pointerup', e => {
+    if (!down) return; const d = down; down = null; if (performance.now() - d.t > 400) return;
+    const h = pick(e.clientX, e.clientY); if (!h) return;
+    if (h.id) { if (SEL.id === h.id) clearSelection(); else selectObject(h.id); } else markPoint(h.point.x, h.point.z);
+  });
+  wireConn(); buildTune();
+}
+
+// ==== main.js : 起動とループ ====
+wireUI();
+for (const d of CONFIG_DEFS) applyConfig(d.key);
+if (!loadWorld()) initialDecor();
+resize(); onSelectionChange();
+let T = 0;
+const clock = new THREE.Clock();
+function update(dt) {
+  T += dt; updateTweens(dt); updateTime(dt); windU.uTime.value = T;
+  for (const c of clouds) { c.position.x += c.userData.v * dt; if (c.position.x > 110) c.position.x = -110; }
+  foams.forEach((f, i) => { const k = (Math.sin(T * 1.3 + i * Math.PI) + 1) / 2; f.material.opacity = 0.2 + 0.6 * k; f.scale.setScalar(1 + 0.012 * k * (i ? 1 : -1)); });
+  for (const r of OBJ.values()) for (const s of r.spinners) { const v = s.userData.spin; s.rotation.x += v[0] * dt; s.rotation.y += v[1] * dt; s.rotation.z += v[2] * dt; }
+  if (ring.visible) ring.scale.setScalar((ring.userData.base || 1) * (1 + Math.sin(T * 4) * 0.06));
+  controls.update(); sky.position.copy(camera.position);
+}
+function render() { effect.render(scene, camera); }
+function frame() { update(Math.min(0.05, clock.getDelta())); render(); requestAnimationFrame(frame); }
+window.__island = { step(n, dt = 1 / 30) { for (let i = 0; i < n; i++) update(dt); render(); }, OBJ, AI, send, sceneList, buildState, setTime, camera, controls };
+if (window.__NO_LOOP) render(); else requestAnimationFrame(frame);
+$('loading').remove();
+$('mode').textContent = '接続を確認中…';
+AI.ready.then(() => {
+  renderBadge();
+  if (AI.mode === 'sample') addMsg('note', '例を押すか、つくりたい物を書いて送ってください。地面や建物をタップすると「ここ」「これ」で指示できます。最初の1回だけ、Claudeを使う許可を聞かれます。');
+  else if (!AI.key) { addMsg('note', 'APIキーを入れると指示を送れます。「接続」から入れてください。'); openPanel('pConn'); }
+  else addMsg('note', 'APIで接続しています。例を押すか、つくりたい物を書いて送ってください。');
+});
+
+}
+</script>
+</body>
+</html>
